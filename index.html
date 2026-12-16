@@ -279,6 +279,9 @@ body { padding-top: calc(40px + env(safe-area-inset-top, 0px)); }
 .sf { position: fixed; top: -30px; z-index: 1; pointer-events: none; color: #fff; text-shadow: 0 0 4px rgba(224, 51, 143, 0.65); opacity: 0.85; animation: snow linear infinite; }
 @keyframes snow { 0% { transform: translate3d(0, -30px, 0) rotate(0deg); } 100% { transform: translate3d(var(--dx, 20px), 108vh, 0) rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sf { display: none; } .bulb { animation: none; } }
+#mine { position: relative; z-index: 1; font: inherit; font-weight: 800; margin-top: 12px; padding: 8px 22px; border: 2px solid var(--fu); border-radius: 999px; background: transparent; color: var(--fu); cursor: pointer; }
+#mine[hidden] { display: none; }
+#msg { white-space: pre-line; }
 </style>
 </head>
 <body>
@@ -305,6 +308,7 @@ body { padding-top: calc(40px + env(safe-area-inset-top, 0px)); }
 </div>
 
 <button id="go" type="button">¡Girar!</button>
+<button id="mine" type="button" hidden>Ver mi premio</button>
 <p class="foot">🎄 Promoción de Navidad para nuestros clientes fieles.<br>¡Gracias por tu confianza y feliz Navidad! 🎄</p>
 
 
@@ -338,7 +342,7 @@ body { padding-top: calc(40px + env(safe-area-inset-top, 0px)); }
     <div class="w1" id="w1">¡Felicidades!</div>
     <div id="big"></div>
     <p id="msg"></p>
-    <button id="again" type="button">Girar de nuevo</button>
+    <button id="again" type="button">Cerrar</button>
   </div>
 </div>
 
@@ -488,13 +492,78 @@ body { padding-top: calc(40px + env(safe-area-inset-top, 0px)); }
   tab.addEventListener("click", function () { setSide(!side.classList.contains("open")); });
   sb.addEventListener("click", function () { setSide(false); });
   document.getElementById("sc").addEventListener("click", function () { setSide(false); });
+  var KEY = "ruletaPremio", saved = null;
+  if (location.hash === "#reiniciar-femeninas") {
+    try { localStorage.removeItem(KEY); localStorage.removeItem("ruletaGiros"); } catch (e) {}
+    document.cookie = KEY + "=;max-age=0;path=/";
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  }
   var cnt = document.getElementById("cnt"), spins = 0;
   try { spins = parseInt(localStorage.getItem("ruletaGiros"), 10) || 0; } catch (e) {}
   function showSpins() { cnt.textContent = "Giros: " + spins; }
   showSpins();
 
+  function readSaved() {
+    var v = null;
+    try { v = localStorage.getItem(KEY); } catch (e) {}
+    if (!v) {
+      var m = document.cookie.match(/(?:^|; )ruletaPremio=([^;]*)/);
+      if (m) { try { v = decodeURIComponent(m[1]); } catch (e) {} }
+    }
+    try { return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function save(d) {
+    var v = JSON.stringify(d);
+    try { localStorage.setItem(KEY, v); } catch (e) {}
+    document.cookie = KEY + "=" + encodeURIComponent(v) + ";max-age=31536000;path=/;SameSite=Lax";
+  }
+  function fmt(t) {
+    var d = new Date(t);
+    return d.toLocaleDateString("es", { day: "numeric", month: "long", year: "numeric" }) + ", " +
+      d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  }
+  var mine = document.getElementById("mine");
+  function showResult(o, ts, fresh) {
+    var when = "Girado el " + fmt(ts);
+    if (o.prize) {
+      box.classList.add("win");
+      w1.textContent = fresh ? "🎁 ¡Felicidades, ganaste! 🎁" : "🎁 Este fue tu premio 🎁";
+      big.textContent = o.full;
+      msg.textContent = "Pasa a reclamar tu premio en el salón. ¡Feliz Navidad! 🎄\n" + when;
+      if (fresh) {
+        confetti();
+        if (navigator.vibrate) { try { navigator.vibrate([80, 40, 80]); } catch (e) {} }
+      }
+    } else {
+      box.classList.remove("win");
+      w1.textContent = "¡Gracias por participar!";
+      big.textContent = "Esta vez no te tocó";
+      msg.textContent = "¡Pero te esperamos pronto! Feliz Navidad 💗\n" + when;
+    }
+    ov.style.display = "flex";
+    document.getElementById("again").focus({ preventScroll: true });
+  }
+  function lock() {
+    goBtn.disabled = true;
+    goBtn.textContent = "Ya giraste 🎁";
+    mine.hidden = false;
+  }
+  saved = readSaved();
+  if (saved && opts[saved.i]) {
+    rot = saved.rot;
+    w.style.transition = "none";
+    w.style.transform = "rotate(" + rot + "deg)";
+    void w.offsetWidth;
+    w.style.transition = "";
+    lock();
+    setTimeout(function () { showResult(opts[saved.i], saved.t, false); }, 500);
+  } else {
+    saved = null;
+  }
+  mine.addEventListener("click", function () { if (saved) showResult(opts[saved.i], saved.t, false); });
+
   goBtn.addEventListener("click", function () {
-    if (busy) return;
+    if (busy || saved) return;
     busy = true;
     goBtn.disabled = true;
 
@@ -512,26 +581,12 @@ body { padding-top: calc(40px + env(safe-area-inset-top, 0px)); }
     rot = rot - (rot % 360) + 360 * 7 + (360 - center) + jit;
     w.style.transform = "rotate(" + rot + "deg)";
 
-    setTimeout(function () {
-      if (o.prize) {
-        box.classList.add("win");
-        confetti();
-        if (navigator.vibrate) { try { navigator.vibrate([80, 40, 80]); } catch (e) {} }
-        w1.textContent = "🎁 ¡Felicidades, ganaste! 🎁";
-        big.textContent = o.full;
-        msg.textContent = "Pasa a reclamar tu premio en el salón. ¡Feliz Navidad! 🎄";
-      } else {
-        // Casilla NADA
-        box.classList.remove("win");
-        w1.textContent = "¡Gracias por participar!";
-        big.textContent = "Esta vez no te tocó";
-        msg.textContent = "¡Pero te esperamos pronto! Feliz Navidad 💗";
-      }
+    saved = { i: pick, rot: rot, t: Date.now() };
+    save(saved);
 
-      ov.style.display = "flex";
-      document.getElementById("again").focus({ preventScroll: true });
-      goBtn.textContent = "Girar de nuevo";
-      goBtn.disabled = false;
+    setTimeout(function () {
+      showResult(o, saved.t, true);
+      lock();
       busy = false;
     }, 5200);
   });
